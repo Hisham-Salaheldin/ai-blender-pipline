@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI 3D Generation Pipeline — Architecture</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.4.1/mermaid.min.js"></script>
+<style>
+  :root{
+    --bg:#0a0e16; --panel:#111826; --panel2:#0e1420; --border:#1e2a3d;
+    --text:#e6edf3; --muted:#93a1b5; --dim:#6b7a90;
+    --accent:#818cf8; --accent2:#22d3ee; --accent3:#f472b6;
+    --green:#34d399; --amber:#fbbf24; --red:#f87171;
+    --mono:"SF Mono",ui-monospace,"JetBrains Mono",Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans Arabic",sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:radial-gradient(1200px 700px at 70% -10%,#141d2e 0%,var(--bg) 55%);color:var(--text);font-family:var(--sans);line-height:1.65;font-size:16px;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 24px 120px}
+  header.hero{padding:64px 24px 40px;text-align:center;border-bottom:1px solid var(--border);margin-bottom:8px;background:linear-gradient(180deg,rgba(129,140,248,.06),transparent)}
+  header.hero .kicker{font-family:var(--mono);font-size:12.5px;letter-spacing:.35em;color:var(--accent2);text-transform:uppercase;margin-bottom:18px}
+  header.hero h1{font-size:44px;line-height:1.1;margin:0 0 14px;font-weight:750;letter-spacing:-.02em;background:linear-gradient(90deg,#e6edf3,#a5b4fc 60%,#22d3ee);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+  header.hero p.sub{color:var(--muted);max-width:680px;margin:0 auto;font-size:17px}
+  header.hero .meta{margin-top:22px;font-family:var(--mono);font-size:12px;color:var(--dim);display:flex;gap:20px;justify-content:center;flex-wrap:wrap}
+  header.hero .meta span b{color:var(--muted);font-weight:500}
+
+  h2{font-size:27px;margin:60px 0 8px;font-weight:700;letter-spacing:-.01em;scroll-margin-top:20px;display:flex;align-items:center;gap:12px}
+  h2 .num{font-family:var(--mono);font-size:15px;color:var(--accent);background:rgba(129,140,248,.12);border:1px solid rgba(129,140,248,.3);border-radius:8px;padding:3px 9px;flex:none}
+  h3{font-size:19px;margin:34px 0 6px;font-weight:650;color:#f0f4f9}
+  h4{font-size:15px;margin:22px 0 4px;font-weight:650;color:var(--accent2);font-family:var(--mono);letter-spacing:.01em}
+  p{margin:10px 0}
+  a{color:var(--accent);text-decoration:none;border-bottom:1px solid rgba(129,140,248,.3)}
+  a:hover{border-bottom-color:var(--accent)}
+  .lead{font-size:17.5px;color:#dbe4ee}
+  .section-intro{color:var(--muted);border-left:3px solid var(--accent);padding-left:16px;margin:6px 0 24px;font-size:15.5px}
+  strong{color:#fff;font-weight:650}
+  code{font-family:var(--mono);font-size:13px;background:rgba(148,163,181,.13);padding:2px 6px;border-radius:5px;color:#c9d6e5;border:1px solid rgba(148,163,181,.12)}
+  .rtl{direction:rtl;text-align:right;font-family:var(--sans)}
+
+  .panel{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--border);border-radius:16px;padding:26px 28px;margin:22px 0;box-shadow:0 8px 30px rgba(0,0,0,.25)}
+  .diagram{background:#0b111c;border:1px solid var(--border);border-radius:16px;padding:22px;margin:24px 0;overflow-x:auto}
+  .diagram .cap{font-family:var(--mono);font-size:12px;color:var(--accent2);letter-spacing:.05em;text-transform:uppercase;margin-bottom:14px;display:flex;align-items:center;gap:8px}
+  .diagram .cap::before{content:"◈";color:var(--accent)}
+  .mermaid{display:flex;justify-content:center}
+
+  pre{background:#0b111c;border:1px solid var(--border);border-radius:12px;padding:18px 20px;overflow-x:auto;font-family:var(--mono);font-size:13px;line-height:1.6;margin:16px 0}
+  pre code{background:none;border:none;padding:0;color:#c9d6e5}
+  .tok-c{color:#6b7a90;font-style:italic}
+  .tok-k{color:#c084fc}
+  .tok-s{color:#7ee787}
+  .tok-f{color:#79c0ff}
+
+  table{width:100%;border-collapse:collapse;margin:20px 0;font-size:14.5px}
+  th,td{text-align:left;padding:11px 14px;border-bottom:1px solid var(--border);vertical-align:top}
+  th{color:var(--accent2);font-family:var(--mono);font-size:12px;letter-spacing:.04em;text-transform:uppercase;background:rgba(34,211,238,.04)}
+  tr:hover td{background:rgba(129,140,248,.04)}
+  td code{font-size:12.5px}
+  .pick{color:var(--green);font-weight:650}
+
+  .grid{display:grid;gap:16px;margin:20px 0}
+  .grid.g2{grid-template-columns:1fr 1fr}
+  .grid.g3{grid-template-columns:1fr 1fr 1fr}
+  @media(max-width:820px){.grid.g2,.grid.g3{grid-template-columns:1fr}header.hero h1{font-size:32px}}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:18px 20px}
+  .card .t{font-weight:650;color:#fff;margin-bottom:6px;display:flex;align-items:center;gap:9px;font-size:15.5px}
+  .card .t .ic{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;font-size:14px;flex:none;background:rgba(129,140,248,.15);border:1px solid rgba(129,140,248,.3)}
+  .card p{font-size:14px;color:var(--muted);margin:6px 0 0}
+
+  .callout{border-radius:12px;padding:16px 20px;margin:20px 0;font-size:14.5px;border:1px solid}
+  .callout .h{font-weight:700;margin-bottom:4px;display:flex;align-items:center;gap:8px;font-size:14px;letter-spacing:.02em;text-transform:uppercase;font-family:var(--mono)}
+  .callout.fix{background:rgba(52,211,153,.07);border-color:rgba(52,211,153,.3)}
+  .callout.fix .h{color:var(--green)}
+  .callout.warn{background:rgba(251,191,36,.07);border-color:rgba(251,191,36,.3)}
+  .callout.warn .h{color:var(--amber)}
+  .callout.risk{background:rgba(248,113,113,.07);border-color:rgba(248,113,113,.3)}
+  .callout.risk .h{color:var(--red)}
+  .callout.key{background:rgba(129,140,248,.08);border-color:rgba(129,140,248,.35)}
+  .callout.key .h{color:var(--accent)}
+
+  ul,ol{margin:10px 0;padding-left:22px}
+  li{margin:7px 0}
+  li::marker{color:var(--accent)}
+  .tag{display:inline-block;font-family:var(--mono);font-size:11px;padding:2px 8px;border-radius:20px;border:1px solid var(--border);color:var(--muted);margin:2px 4px 2px 0}
+  .tag.ts{color:#79c0ff;border-color:rgba(121,192,255,.3);background:rgba(121,192,255,.07)}
+  .tag.py{color:#facc15;border-color:rgba(250,204,21,.3);background:rgba(250,204,21,.07)}
+  .tag.local{color:#34d399;border-color:rgba(52,211,153,.3);background:rgba(52,211,153,.07)}
+
+  .toc{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:20px 24px;margin:30px 0;columns:2;column-gap:34px}
+  @media(max-width:820px){.toc{columns:1}}
+  .toc a{display:block;padding:5px 0;color:var(--muted);border:none;font-size:14.5px;break-inside:avoid}
+  .toc a:hover{color:var(--accent)}
+  .toc a b{color:var(--accent);font-family:var(--mono);margin-right:8px}
+
+  .roadmap{position:relative;margin:24px 0;padding-left:8px}
+  .sprint{border-left:2px solid var(--border);padding:0 0 22px 26px;position:relative}
+  .sprint::before{content:"";position:absolute;left:-7px;top:2px;width:12px;height:12px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px rgba(129,140,248,.15)}
+  .sprint:last-child{border-left-color:transparent}
+  .sprint .st{font-weight:700;color:#fff;font-size:16px}
+  .sprint .sl{font-family:var(--mono);font-size:11.5px;color:var(--accent2);letter-spacing:.05em}
+  .sprint p{margin:4px 0 0;font-size:14px;color:var(--muted)}
+  .deliver{font-family:var(--mono);font-size:12px;color:var(--green);margin-top:6px}
+
+  footer{border-top:1px solid var(--border);margin-top:70px;padding-top:26px;color:var(--dim);font-size:13px}
+  footer .src{columns:2;column-gap:30px}
+  @media(max-width:820px){footer .src{columns:1}}
+  footer a{font-size:12.5px;color:var(--muted);display:block;padding:3px 0;border:none;break-inside:avoid}
+  hr.div{border:none;border-top:1px solid var(--border);margin:44px 0}
+  .pill-row{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="kicker">Beyin Digital · Technical Architecture</div>
+  <h1>AI 3D Generation Pipeline</h1>
+  <p class="sub">A local-first platform that lets any AI provider drive Blender through a chat/CLI — plan it, build it, validate it, and remember it in RAG.</p>
+  <div class="meta">
+    <span><b>Author</b> Mohamed Qurashi</span>
+    <span><b>Version</b> 0.2 · Architecture Draft</span>
+    <span><b>Date</b> 2026-07-09</span>
+    <span><b>Status</b> Design → MVP</span>
+  </div>
+</header>
+<div class="wrap">
+
+<div class="panel rtl">
+  <h3 style="margin-top:0">الفكرة باختصار</h3>
+  <p>نبني <strong>Core مستقل بلغة TypeScript</strong> هو عقل النظام: يستقبل طلب طبيعي (مثلاً «اعمل كرسي») عبر Chat أو CLI، يسترجع من الـ RAG كيف بُني كرسي مشابه سابقاً، يبني <strong>خطة</strong>، ثم ينفّذها كأدوات على Blender، ويتحقق من النتيجة بـ <strong>Critic</strong> (لقطة شاشة + فحص المشهد)، وأخيراً يسجّل «وصفة البناء» في الـ RAG لتتحسّن الذاكرة مع كل مشروع.</p>
+  <p style="margin-bottom:0"><strong>القرار المعماري الأساسي:</strong> Blender يعمل كـ <strong>MCP Server محلي</strong> يستقبل أوامر، والـ Core هو <strong>MCP Client</strong>. Python يبقى فقط داخل Blender. الذكاء الاصطناعي (Claude / Ollama محلي) مجرد Provider قابل للاستبدال. كل شيء يعمل <strong>Local</strong>.</p>
+</div>
+
+<div class="toc">
+  <a href="#s0"><b>00</b>What changed & why</a>
+  <a href="#s1"><b>01</b>System architecture (block diagram)</a>
+  <a href="#s2"><b>02</b>Request lifecycle: "create a chair"</a>
+  <a href="#s3"><b>03</b>Blender control — the hard part</a>
+  <a href="#s4"><b>04</b>The AI layer (provider-agnostic)</a>
+  <a href="#s5"><b>05</b>RAG: memory & build recipes</a>
+  <a href="#s6"><b>06</b>Tech stack & why each choice</a>
+  <a href="#s7"><b>07</b>Repo structure</a>
+  <a href="#s8"><b>08</b>MVP roadmap</a>
+  <a href="#s9"><b>09</b>Risks & decisions to lock</a>
+</div>
+
+<!-- ============ 00 ============ -->
+<h2 id="s0"><span class="num">00</span>What changed from your draft — and why</h2>
+<p class="section-intro">Your diagram had the right components; the corrections are about <em>how they connect</em>, <em>where state lives</em>, and <em>which process owns what</em>. Five changes matter.</p>
+
+<div class="grid g2">
+  <div class="card"><div class="t"><span class="ic">①</span>Blender is a persistent service, not a script call</div><p>The old note ran <code>blender -b -P script.py</code> per command. That throws away scene state every time — you'd have to reload the whole <code>.blend</code> to "add a table after a chair". Instead Blender runs as <strong>one long-lived process</strong> that keeps the scene in RAM.</p></div>
+  <div class="card"><div class="t"><span class="ic">②</span>MCP is the wire between Core and Blender</div><p>Instead of an ad-hoc socket, Blender exposes an <strong>MCP server</strong>. Your Core is an MCP client. Bonus: Claude Desktop / Cursor can also attach to the same Blender for free.</p></div>
+  <div class="card"><div class="t"><span class="ic">③</span>Planner → Executor → Critic loop</div><p>Not "AI writes bpy and hope". A <strong>Planner</strong> decomposes intent, an <strong>Executor</strong> runs deterministic tool calls, a <strong>Critic</strong> checks the result (scene + screenshot) and retries/replans.</p></div>
+  <div class="card"><div class="t"><span class="ic">④</span>RAG stays in-process (TypeScript)</div><p>No Python RAG service. <strong>LanceDB embedded</strong> + local embeddings run inside the Node Core. One language, one process, a folder you can back up.</p></div>
+  <div class="card" style="grid-column:1/-1"><div class="t"><span class="ic">⑤</span>Structured tools over raw code execution</div><p>Prior art (blender-mcp) leans on an <code>execute_blender_code</code> escape hatch = arbitrary LLM-driven Python. Powerful but a real security hole. We prefer <strong>structured, validated tools</strong> (<code>create_object</code>, <code>apply_material</code>…) and gate raw code behind an allowlist + Critic approval.</p></div>
+</div>
+
+<!-- ============ 01 ============ -->
+<h2 id="s1"><span class="num">01</span>System architecture</h2>
+<p class="section-intro">Four planes: the <strong>Interface</strong> people talk to, the <strong>Node/TS Core</strong> that thinks, the <strong>Blender service</strong> that acts, and the two <strong>knowledge/model</strong> sources hanging off the Core. Python lives only in the Blender plane.</p>
+
+<div class="diagram">
+  <div class="cap">Diagram 1 — Full system (process & language boundaries)</div>
+  <pre class="mermaid">
+flowchart TB
+  classDef iface fill:#0e1626,stroke:#22d3ee,stroke-width:1.5px,color:#e6edf3;
+  classDef core fill:#141033,stroke:#818cf8,stroke-width:1.5px,color:#e6edf3;
+  classDef py fill:#2a230b,stroke:#facc15,stroke-width:1.5px,color:#f5efe0;
+  classDef store fill:#0c2018,stroke:#34d399,stroke-width:1.5px,color:#e6f5ee;
+  classDef model fill:#241023,stroke:#f472b6,stroke-width:1.5px,color:#f6e6f0;
+  classDef out fill:#101826,stroke:#5b6b84,color:#cdd8e6;
+
+  subgraph IF["🖥️  INTERFACE LAYER"]
+    direction LR
+    CLI["CLI<br/><small>commander / ink</small>"]:::iface
+    CHAT["Chat UI<br/><small>React + Three.js</small>"]:::iface
+    STUDIO["3D Studio Preview<br/><small>React-Three-Fiber · GLB viewer</small>"]:::iface
+  end
+
+  subgraph CORE["🧠  AI CORE  ·  Node.js + TypeScript  (one process)"]
+    direction TB
+    API["Session / API Gateway<br/><small>Fastify · WS stream</small>"]:::core
+    ORCH["Orchestrator<br/><small>agent loop controller</small>"]:::core
+    subgraph AGENT["Agent Loop"]
+      direction LR
+      PLAN["Planner"]:::core
+      EXEC["Executor"]:::core
+      CRIT["Critic / Validator"]:::core
+    end
+    PROV["LLMProvider Interface<br/><small>chat() · stream() · embed()</small>"]:::core
+    PROMPT["Prompt Manager"]:::core
+    CTX["Context Manager<br/><small>live scene state</small>"]:::core
+    TOOLS["Tool Registry<br/><small>JSON-Schema tools</small>"]:::core
+    RAGC["RAG Engine<br/><small>LanceDB embedded</small>"]:::core
+    MCPC["MCP Client"]:::core
+  end
+
+  subgraph BL["🔧  BLENDER SERVICE  ·  Python  (persistent process)"]
+    direction TB
+    MCPS["Blender MCP Server<br/><small>FastMCP · Streamable HTTP</small>"]:::py
+    QUEUE["Main-thread Queue<br/><small>bpy.app.timers</small>"]:::py
+    HND["Command Handlers<br/><small>bpy.data · bmesh</small>"]:::py
+    BPY["Blender · bpy engine"]:::py
+  end
+
+  subgraph MODELS["🤖  MODEL PROVIDERS"]
+    direction TB
+    CLAUDE["Claude API"]:::model
+    OPENAI["OpenAI"]:::model
+    OLLAMA["Ollama (local)<br/><small>Qwen3 · Llama 3.x</small>"]:::model
+  end
+
+  subgraph KNOW["📚  KNOWLEDGE (local)"]
+    direction TB
+    VEC["LanceDB<br/><small>vectors + payload</small>"]:::store
+    EMB["Local Embeddings<br/><small>nomic-embed / fastembed</small>"]:::store
+  end
+
+  subgraph OUT["📦  OUTPUTS"]
+    direction LR
+    GLB["GLB / glTF"]:::out
+    REN["Render (PNG)"]:::out
+    BLEND[".blend snapshot"]:::out
+  end
+
+  CLI --> API
+  CHAT --> API
+  API --> ORCH
+  ORCH --> PLAN --> EXEC --> CRIT
+  CRIT -.->|"replan / retry"| PLAN
+  PLAN --> PROMPT --> PROV
+  EXEC --> TOOLS --> MCPC
+  PLAN --> RAGC
+  CRIT --> RAGC
+  EXEC --> CTX
+  PROV --> CLAUDE & OPENAI & OLLAMA
+  RAGC --> VEC
+  RAGC --> EMB
+  EMB -.-> OLLAMA
+  MCPC ==>|"MCP · localhost"| MCPS
+  MCPS --> QUEUE --> HND --> BPY
+  BPY --> GLB & REN & BLEND
+  GLB --> STUDIO
+  REN --> CRIT
+  </pre>
+</div>
+
+<div class="callout key"><div class="h">◆ The one line that defines the system</div>
+<strong>The Core owns the brain and the memory; Blender owns the hands.</strong> They never share a process, a language, or thread — they only exchange typed messages over MCP. That boundary is what makes the AI swappable, the memory portable, and Blender crash-isolatable.</div>
+
+<!-- ============ 02 ============ -->
+<h2 id="s2"><span class="num">02</span>Request lifecycle — "create a chair"</h2>
+<p class="section-intro">This is the loop that turns three words into geometry, a preview, and a reusable memory. Every accepted action is written back to RAG — that write-back is the feature blender-mcp doesn't have.</p>
+
+<div class="diagram">
+  <div class="cap">Diagram 2 — End-to-end request sequence</div>
+  <pre class="mermaid">
+sequenceDiagram
+  autonumber
+  participant U as User (chat/CLI)
+  participant C as AI Core
+  participant R as RAG (LanceDB)
+  participant L as LLM Provider
+  participant B as Blender (MCP)
+
+  U->>C: "create a chair"
+  C->>R: embed request → hybrid search (category=chair)
+  R-->>C: top-k prior builds (params + tool-call recipe + score)
+  C->>L: Planner prompt (intent + retrieved exemplars)
+  L-->>C: PLAN [seat, 4 legs, backrest, material, place, render]
+  loop each step (Executor)
+    C->>B: tool call e.g. create_object(cube, dims…)
+    B->>B: enqueue → bpy.app.timers → main thread
+    B-->>C: {status, object_id, scene_delta}
+    C->>B: get_scene_info + viewport screenshot
+    B-->>C: scene graph + PNG
+    C->>L: Critic — does result match the step?
+    L-->>C: ok / retry / replan
+    alt Critic rejects
+      C->>B: undo step (grouped)
+      C->>L: replan from current state
+    end
+  end
+  C->>B: export_glb + save .blend
+  B-->>C: chair.glb, session.blend
+  C->>R: WRITE record {desc, params, materials, bbox, tool_calls, screenshot, score}
+  C-->>U: preview GLB + "done, saved to memory"
+</pre>
+</div>
+
+<div class="grid g3">
+  <div class="card"><div class="t">Retrieve</div><p>Don't build from scratch — pull the closest prior chair and its exact build sequence as a template.</p></div>
+  <div class="card"><div class="t">Validate</div><p>A screenshot + scene-graph check per step catches "it made a sphere, not a seat" before the user sees it.</p></div>
+  <div class="card"><div class="t">Remember</div><p>On success, the whole recipe is embedded and stored. Next "chair" is faster and more consistent.</p></div>
+</div>
+
+<!-- ============ 03 ============ -->
+<h2 id="s3"><span class="num">03</span>Blender control — the hard part, solved</h2>
+<p class="section-intro">This is where naive designs break. Two non-negotiable facts drive the design: <strong>(a)</strong> <code>bpy</code> is not thread-safe, and <strong>(b)</strong> operators (<code>bpy.ops</code>) fail outside the right UI context. Here's how we handle both.</p>
+
+<h3>3.1 — The thread-safety bridge</h3>
+<p>A socket receives commands on a <strong>background thread</strong>, but every <code>bpy</code> call must run on Blender's <strong>main thread</strong>. The only supported bridge is <code>bpy.app.timers.register()</code>: the socket thread just <em>enqueues</em>, and a repeating main-thread timer drains the queue and executes.</p>
+
+<div class="diagram">
+  <div class="cap">Diagram 3 — Inside the Blender process (thread boundary)</div>
+  <pre class="mermaid">
+flowchart LR
+  classDef bg fill:#2a1010,stroke:#f87171,color:#f8dede;
+  classDef main fill:#0c2018,stroke:#34d399,color:#e6f5ee;
+  classDef n fill:#141033,stroke:#818cf8,color:#e6edf3;
+
+  IN["MCP request"]:::n
+  subgraph BGT["⛔ Background thread — NEVER touch bpy"]
+    SOCK["Socket / HTTP handler"]:::bg
+    PARSE["Parse JSON<br/>(buffer partial frames)"]:::bg
+  end
+  Q(["queue.Queue<br/>thread-safe hand-off"]):::n
+  subgraph MT["✅ Main thread — bpy runs here"]
+    TIMER["bpy.app.timers<br/>poll every 0.1s"]:::main
+    DISP["Dispatch by type"]:::main
+    BUILD["bpy.data + bmesh<br/>build geometry"]:::main
+    RESP["Serialize response"]:::main
+  end
+  IN --> SOCK --> PARSE -->|"enqueue only"| Q
+  Q --> TIMER --> DISP --> BUILD --> RESP -->|"reply"| IN
+</pre>
+</div>
+
+<pre><code><span class="tok-c"># addon.py — the pattern, minimal</span>
+<span class="tok-k">import</span> bpy, socket, threading, json, queue
+command_queue = queue.Queue()                 <span class="tok-c"># thread-safe bridge</span>
+
+<span class="tok-k">def</span> <span class="tok-f">handle_client</span>(conn):                       <span class="tok-c"># background thread</span>
+    cmd = json.loads(recv_full(conn))         <span class="tok-c"># {"type":"create_object","params":{...}}</span>
+    command_queue.put((cmd, conn))            <span class="tok-c"># DO NOT call bpy here</span>
+
+<span class="tok-k">def</span> <span class="tok-f">process_queue</span>():                          <span class="tok-c"># MAIN thread, via timer</span>
+    <span class="tok-k">while</span> <span class="tok-k">not</span> command_queue.empty():
+        cmd, conn = command_queue.get_nowait()
+        result = HANDLERS[cmd[<span class="tok-s">"type"</span>]](cmd[<span class="tok-s">"params"</span>])   <span class="tok-c"># bpy.data / bmesh</span>
+        conn.sendall(json.dumps({<span class="tok-s">"status"</span>:<span class="tok-s">"ok"</span>,<span class="tok-s">"result"</span>:result}).encode())
+    <span class="tok-k">return</span> <span class="tok-s">0.1</span>                               <span class="tok-c"># reschedule → poll loop</span>
+
+bpy.app.timers.register(process_queue, first_interval=<span class="tok-s">0.1</span>, persistent=<span class="tok-k">True</span>)
+threading.Thread(target=socket_server, daemon=<span class="tok-k">True</span>).start()</code></pre>
+
+<h3>3.2 — Build with data, not operators</h3>
+<table>
+  <tr><th>Approach</th><th>Behavior</th><th>Use for</th></tr>
+  <tr><td><code>bpy.ops.*</code></td><td>Mimics UI clicks. Needs correct <code>context</code>, mutates selection/active state, fails with <code>poll() failed</code> outside the right area. Unreliable over a socket where context is sparse.</td><td>Only ops with no data equivalent: modifier apply, <strong>glTF export</strong>, remesh — wrapped in <code>bpy.context.temp_override(...)</code>.</td></tr>
+  <tr><td class="pick"><code>bpy.data</code> + <code>bmesh</code></td><td>Creates data-blocks directly. Context-free, deterministic, identical in GUI and <code>-b</code> mode, doesn't disturb state.</td><td class="pick"><strong>Default for all programmatic generation.</strong> Seats, legs, parametric shapes, placement, materials.</td></tr>
+</table>
+
+<h3>3.3 — Two Blender modes, on purpose</h3>
+<div class="grid g2">
+  <div class="card"><div class="t"><span class="ic">🔁</span>Persistent session</div><p>The interactive brain-hands loop. Holds live scene state, fast Eevee-Next previews for the Critic, periodic autosave. GPU/display present.</p><div class="pill-row"><span class="tag">stateful</span><span class="tag">Eevee preview</span><span class="tag">socket + timer</span></div></div>
+  <div class="card"><div class="t"><span class="ic">🎬</span>Disposable render worker</div><p>For final, heavy renders/exports: spawn a throwaway <code>blender -b</code> on the saved <code>.blend</code>. Crash-isolated, Cycles + explicit GPU device enable.</p><div class="pill-row"><span class="tag">stateless</span><span class="tag">Cycles GPU</span><span class="tag">isolated</span></div></div>
+</div>
+
+<div class="callout warn"><div class="h">⚠ Headless GPU gotcha</div>In background (<code>-b</code>) mode Blender <strong>defaults to CPU</strong> even on a GPU box — you must enable the device in Python (<code>prefs.compute_device_type = 'OPTIX'</code>, then <code>get_devices()</code> and set <code>scene.cycles.device='GPU'</code>). Also: Eevee-Next needs a GL context and won't render truly headless on Windows/macOS — that's why final renders use Cycles.</div>
+
+<h3>3.4 — Example tool surface (the Tool Registry)</h3>
+<p>These are the <em>structured</em> tools the AI calls — each has a JSON-Schema so any provider (and MCP) can use it. This replaces the free-form <code>execute_code</code> hole.</p>
+<div class="pill-row">
+  <span class="tag ts">create_object</span><span class="tag ts">delete_object</span><span class="tag ts">transform_object</span>
+  <span class="tag ts">apply_material</span><span class="tag ts">set_camera</span><span class="tag ts">add_light</span>
+  <span class="tag ts">duplicate</span><span class="tag ts">boolean_op</span><span class="tag ts">add_modifier</span>
+  <span class="tag ts">get_scene_info</span><span class="tag ts">screenshot</span><span class="tag ts">render_scene</span><span class="tag ts">export_glb</span>
+  <span class="tag py" title="gated: allowlist + critic approval">execute_code ⚠ gated</span>
+</div>
+
+<!-- ============ 04 ============ -->
+<h2 id="s4"><span class="num">04</span>The AI layer — provider-agnostic by design</h2>
+<p class="section-intro">Claude, OpenAI, and Ollama all implement the same tool-calling shape: pass JSON-Schema tools → model returns a structured call → you execute → feed the result back → loop. Only the field names differ, so one thin interface hides all three.</p>
+
+<div class="diagram">
+  <div class="cap">Diagram 4 — Provider abstraction & the agent loop</div>
+  <pre class="mermaid">
+flowchart TB
+  classDef n fill:#141033,stroke:#818cf8,color:#e6edf3;
+  classDef m fill:#241023,stroke:#f472b6,color:#f6e6f0;
+  classDef l fill:#0c2018,stroke:#34d399,color:#e6f5ee;
+
+  REQ["NL request + retrieved exemplars"]:::n
+  IFACE["LLMProvider interface<br/><small>chat(messages, tools) → { text?, toolCalls[] }</small>"]:::n
+  subgraph AD["Adapters (translate field names)"]
+    direction LR
+    A1["Anthropic<br/><small>tool_use / tool_result</small>"]:::m
+    A2["OpenAI<br/><small>tool_calls / role:tool</small>"]:::m
+    A3["Ollama<br/><small>tool_calls (local)</small>"]:::m
+  end
+  subgraph LOOP["Agent loop"]
+    direction LR
+    P["Planner<br/><small>intent → ordered plan</small>"]:::l
+    E["Executor<br/><small>run tool, no improvising</small>"]:::l
+    V["Critic<br/><small>scene + screenshot check</small>"]:::l
+  end
+  REQ --> P --> IFACE --> A1 & A2 & A3
+  A1 & A2 & A3 -->|"structured tool call"| E
+  E -->|"observe"| V
+  V -->|"accept"| DONE["write to RAG + return"]:::n
+  V -.->|"reject → replan"| P
+</pre>
+</div>
+
+<h4>// the whole abstraction in one interface</h4>
+<pre><code><span class="tok-k">interface</span> <span class="tok-f">LLMProvider</span> {
+  chat(messages: Message[], tools?: ToolDef[]): <span class="tok-f">Promise</span>&lt;{ text?: <span class="tok-f">string</span>; toolCalls?: ToolCall[] }&gt;;
+  stream(messages: Message[], tools?: ToolDef[]): AsyncIterable&lt;Delta&gt;;
+  embed(texts: <span class="tok-f">string</span>[]): <span class="tok-f">Promise</span>&lt;<span class="tok-f">number</span>[][]&gt;;   <span class="tok-c">// optional; can route to a local embedder</span>
+}
+<span class="tok-c">// swap providers by config — nothing else in the system changes</span>
+<span class="tok-k">const</span> provider = makeProvider(config.ai);   <span class="tok-c">// "claude" | "openai" | "ollama"</span></code></pre>
+
+<div class="grid g2">
+  <div class="card"><div class="t">Recommended TS backbone</div><p><strong>Vercel AI SDK</strong> gives you <code>generateText</code>/<code>streamText</code> + <code>tools</code> + a <code>stepCountIs</code> agent loop, with first-party <code>@ai-sdk/anthropic</code>, <code>@ai-sdk/openai</code>, and an Ollama provider. Idiomatic for your stack.</p></div>
+  <div class="card"><div class="t">Local model picks</div><p>Ollama tool-calling is production-ready. <strong>Qwen3-14B</strong> is the strongest open tool-caller (≈0.97 F1, near GPT-4), <strong>8B</strong> on smaller GPUs, <strong>Llama 3.1 8B</strong> as fallback. This is what makes "fully local" real.</p></div>
+</div>
+
+<!-- ============ 05 ============ -->
+<h2 id="s5"><span class="num">05</span>RAG — memory & reusable build recipes</h2>
+<p class="section-intro">Your domain is <strong>structured, not prose</strong>. Don't chunk PDFs — store <strong>one record per reusable object</strong>: a natural-language description you embed, plus a payload that carries the exact tool-call sequence that built it. That recipe is the crown jewel.</p>
+
+<div class="diagram">
+  <div class="cap">Diagram 5 — RAG record model & the retrieve → adapt → write-back loop</div>
+  <pre class="mermaid">
+flowchart LR
+  classDef l fill:#0c2018,stroke:#34d399,color:#e6f5ee;
+  classDef n fill:#141033,stroke:#818cf8,color:#e6edf3;
+
+  subgraph REC["One record = one reusable unit"]
+    direction TB
+    DESC["Embedded text<br/><small>'oak dining chair, 4 legs, seat 45cm…'</small>"]:::l
+    PAY["Payload (not embedded)<br/><small>params · materials · bbox · poly · thumbnail<br/>tool_calls[] ← the build recipe · quality_score</small>"]:::l
+  end
+  REQ["New request"]:::n
+  REQ -->|"embed + hybrid filter<br/>(category, version)"| SEARCH{{"LanceDB<br/>vector + BM25"}}:::l
+  SEARCH --> REC
+  REC -->|"top-k as few-shot template"| PLANNER["Planner: adapt closest recipe"]:::n
+  PLANNER --> BUILD["Executor builds in Blender"]:::n
+  BUILD -->|"on success"| WRITE["Write NEW record back"]:::l
+  WRITE -.->|"memory grows"| SEARCH
+</pre>
+</div>
+
+<div class="grid g2">
+  <div class="card"><div class="t">Store: LanceDB (embedded)</div><p>The only vector DB that runs <strong>truly in-process from Node</strong> — no server, no Docker. Persists to a plain folder, has metadata <code>where</code> filters + built-in BM25 for hybrid search. <span class="tag local">local</span><span class="tag ts">@lancedb/lancedb</span></p></div>
+  <div class="card"><div class="t">Embeddings: local</div><p><strong>nomic-embed-text</strong> (768d) via Ollama if it's already running, or <strong>fastembed-js</strong> / <strong>Transformers.js</strong> for zero extra process. Pick one and <strong>freeze it</strong> — changing means re-embedding everything. <span class="tag local">local</span></p></div>
+</div>
+
+<div class="callout key"><div class="h">◆ Highest-leverage design decision</div><strong>Retrieve prior recipe → adapt by analogy → replay → write the result back.</strong> The store isn't a doc dump; it's a self-reinforcing memory of how your system builds things. Every successful generation makes the next one faster and more consistent. This is exactly what the platform sells later.</div>
+
+<!-- ============ 06 ============ -->
+<h2 id="s6"><span class="num">06</span>Tech stack — and why each piece</h2>
+<p class="section-intro">Everything below runs on a single local machine. The rule: <strong>TypeScript everywhere, Python only inside Blender.</strong></p>
+
+<h3>Core & interface</h3>
+<table>
+  <tr><th>Layer</th><th>Choice</th><th>Why this, here</th></tr>
+  <tr><td>Language (Core)</td><td class="pick">TypeScript <span class="tag ts">TS</span></td><td>Your team's depth; type-safe tool schemas (Zod); one language front-to-back. Type safety is a stated principle.</td></tr>
+  <tr><td>Runtime / PM</td><td class="pick">Bun</td><td>Your default; fast, native TS, single binary — good for a local desktop-ish tool.</td></tr>
+  <tr><td>API / streaming</td><td>Fastify + WebSocket</td><td>Lightweight local server; WS streams tokens & progress to chat/studio.</td></tr>
+  <tr><td>CLI</td><td>commander / ink</td><td>"create chair" from the terminal; ink gives a live TUI for the agent loop.</td></tr>
+  <tr><td>Frontend</td><td>React + Three.js + React-Three-Fiber</td><td>The studio + live GLB preview. Matches your existing R3F/Three work.</td></tr>
+  <tr><td>Schema / validation</td><td class="pick">Zod</td><td>One source of truth: Zod schema → JSON-Schema for tools/MCP → runtime validation of AI args.</td></tr>
+</table>
+
+<h3>AI layer</h3>
+<table>
+  <tr><th>Concern</th><th>Choice</th><th>Why</th></tr>
+  <tr><td>Provider SDK</td><td class="pick">Vercel AI SDK</td><td>One <code>generateText</code>/<code>tools</code> API across Anthropic, OpenAI, Ollama; built-in agent loop. TS-native.</td></tr>
+  <tr><td>Local LLM</td><td class="pick">Ollama <span class="tag local">local</span></td><td>Production tool-calling; runs Qwen3 / Llama 3.x offline. Makes "fully local" real.</td></tr>
+  <tr><td>Cloud LLM (optional)</td><td>Claude API</td><td>Best planner/critic quality when online. Just another provider — swappable.</td></tr>
+  <tr><td>Model default (local)</td><td>Qwen3-14B (8B fallback)</td><td>Strongest open tool-caller; near-GPT-4 tool-selection F1.</td></tr>
+</table>
+
+<h3>Blender layer</h3>
+<table>
+  <tr><th>Concern</th><th>Choice</th><th>Why</th></tr>
+  <tr><td>Engine control</td><td class="pick">Blender addon (Python + bpy) <span class="tag py">PY</span></td><td>Only way to drive Blender; Python stays contained here per your principle.</td></tr>
+  <tr><td>Transport</td><td class="pick">MCP · FastMCP · Streamable HTTP</td><td>Standard, typed, reusable by Claude Desktop/Cursor too; localhost-bound + Origin-checked.</td></tr>
+  <tr><td>Thread bridge</td><td><code>bpy.app.timers</code> + <code>queue.Queue</code></td><td>The one supported way to run bpy safely off a socket thread.</td></tr>
+  <tr><td>Geometry</td><td><code>bpy.data</code> + <code>bmesh</code></td><td>Deterministic, context-free generation.</td></tr>
+  <tr><td>Render</td><td>Eevee-Next (preview) · Cycles GPU (final)</td><td>Fast in-loop previews; reliable headless final renders.</td></tr>
+</table>
+
+<h3>Knowledge & storage</h3>
+<table>
+  <tr><th>Concern</th><th>Choice</th><th>Why</th></tr>
+  <tr><td>Vector DB</td><td class="pick">LanceDB (embedded) <span class="tag local">local</span> <span class="tag ts">TS</span></td><td>In-process from Node, zero infra, folder persistence, hybrid (vector+BM25). Add Qdrant-in-Docker only if you outgrow it.</td></tr>
+  <tr><td>Embeddings</td><td class="pick">nomic-embed-text (768) / fastembed-js <span class="tag local">local</span></td><td>Fully local; reuse Ollama or run in-process.</td></tr>
+  <tr><td>Relational / assets</td><td>SQLite (or Postgres later) + local file store</td><td>Project metadata, thumbnails, .blend/GLB artifacts. SQLite keeps it single-machine now; Postgres/S3-compatible when you productize.</td></tr>
+</table>
+
+<!-- ============ 07 ============ -->
+<h2 id="s7"><span class="num">07</span>Repository structure</h2>
+<p class="section-intro">A Bun + Turborepo monorepo. Core, Blender addon, and frontend are separate packages with clean boundaries — so any layer can be swapped or shipped alone.</p>
+<pre><code>ai-3d-pipeline/
+├─ apps/
+│  ├─ core/                 <span class="tok-c"># Node/TS — the brain</span>
+│  │  ├─ providers/         <span class="tok-c"># LLMProvider + anthropic|openai|ollama adapters</span>
+│  │  ├─ agent/             <span class="tok-c"># planner.ts · executor.ts · critic.ts · loop.ts</span>
+│  │  ├─ tools/             <span class="tok-c"># tool registry (Zod → JSON-Schema)</span>
+│  │  ├─ mcp/               <span class="tok-c"># MCP client → Blender</span>
+│  │  ├─ rag/               <span class="tok-c"># LanceDB store · embeddings · retrieve · writeback</span>
+│  │  ├─ context/           <span class="tok-c"># live scene state</span>
+│  │  ├─ memory/            <span class="tok-c"># session · project · long-term</span>
+│  │  └─ server.ts          <span class="tok-c"># Fastify + WS</span>
+│  ├─ studio/               <span class="tok-c"># React + R3F chat & GLB viewer</span>
+│  └─ cli/                  <span class="tok-c"># commander / ink</span>
+├─ blender-addon/           <span class="tok-c"># Python — the hands</span>
+│  ├─ addon.py              <span class="tok-c"># socket/MCP server + timer queue</span>
+│  ├─ handlers/             <span class="tok-c"># create_object · material · render · export …</span>
+│  └─ manifest.toml
+├─ packages/
+│  ├─ schemas/              <span class="tok-c"># shared Zod tool schemas (single source of truth)</span>
+│  └─ shared/               <span class="tok-c"># types · protocol constants</span>
+└─ turbo.json</code></pre>
+
+<!-- ============ 08 ============ -->
+<h2 id="s8"><span class="num">08</span>MVP roadmap</h2>
+<p class="section-intro">Refined from your 6 sprints. Each ships something runnable. The order de-risks the hard parts (thread bridge, tool loop) before the nice-to-haves (RAG, critic).</p>
+
+<div class="roadmap">
+  <div class="sprint"><div class="sl">SPRINT 1 · FOUNDATION</div><div class="st">Core skeleton + provider interface</div><p>Bun monorepo, <code>LLMProvider</code> interface, Claude + Ollama adapters, Prompt Manager, basic chat/CLI. No Blender yet.</p><div class="deliver">✓ "chat to a swappable model" works end-to-end</div></div>
+  <div class="sprint"><div class="sl">SPRINT 2 · TOOL LOOP</div><div class="st">Tool Registry + mock executor</div><p>Zod tool schemas, agent loop (plan → call → observe) against <strong>mock</strong> tools that just log. Proves the loop before Blender risk.</p><div class="deliver">✓ AI calls tools in sequence, args validated</div></div>
+  <div class="sprint"><div class="sl">SPRINT 3 · BLENDER LIVE</div><div class="st">Addon + MCP + first real object</div><p>Blender addon with socket/MCP server + <code>bpy.app.timers</code> bridge; MCP client in Core; <code>create_object</code> → a real cube, then a chair from primitives.</p><div class="deliver">✓ "create a cube/chair" builds real geometry</div></div>
+  <div class="sprint"><div class="sl">SPRINT 4 · SCENE CRAFT</div><div class="st">Materials · camera · lighting · export</div><p>More structured tools, <code>apply_material</code>, camera/light, Eevee preview screenshot, <code>export_glb</code> + <code>.blend</code> save, live GLB in the studio.</p><div class="deliver">✓ full scene → GLB previewed in browser</div></div>
+  <div class="sprint"><div class="sl">SPRINT 5 · MEMORY</div><div class="st">RAG store + retrieve/write-back</div><p>LanceDB + local embeddings, record model, retrieve exemplars into the planner, write successful builds back. The system starts to "remember".</p><div class="deliver">✓ second "chair" reuses the first's recipe</div></div>
+  <div class="sprint"><div class="sl">SPRINT 6 · TRUST</div><div class="st">Critic agent + safety + polish</div><p>Screenshot+scene Critic with retry/replan, undo grouping, gated <code>execute_code</code> allowlist, crash supervisor + autosave, final Cycles render worker.</p><div class="deliver">✓ self-correcting, crash-safe, sandboxed</div></div>
+</div>
+
+<!-- ============ 09 ============ -->
+<h2 id="s9"><span class="num">09</span>Risks & decisions to lock now</h2>
+<p class="section-intro">Cheap to decide today, expensive to retrofit. Four to settle before Sprint 3.</p>
+
+<div class="callout risk"><div class="h">✕ Arbitrary code execution</div>An <code>execute_code</code> tool that runs LLM-written Python inside Blender is the single biggest security hole in prior art. <strong>Decision:</strong> ship structured tools first; keep <code>execute_code</code> off by default, and when needed gate it behind an allowlist + Critic approval + it never touches the filesystem/network.</div>
+
+<div class="callout risk"><div class="h">✕ Blender crashes take the session down</div>A hard bpy crash/segfault kills the whole persistent process and its in-RAM scene. <strong>Decision:</strong> a supervisor that restarts Blender and reloads the last autosave; periodic <code>wm.save_as_mainfile</code>; heavy renders offloaded to the disposable worker.</div>
+
+<div class="callout warn"><div class="h">⚠ MCP vs plain socket</div>MCP buys interop (Claude Desktop/Cursor can attach) and typed discovery, at slightly more overhead than a raw socket. <strong>Recommendation:</strong> start with MCP (FastMCP embedded in Blender); only drop to a raw socket if you measure real latency pain.</div>
+
+<div class="callout warn"><div class="h">⚠ Freeze the embedding model</div>Changing embedders means re-embedding the entire store. <strong>Decision:</strong> pick one (nomic-embed-text 768) at Sprint 5 and version it in the record metadata so a future migration is detectable.</div>
+
+<div class="callout fix"><div class="h">✓ What this design gives you</div>A provider-agnostic, local-first, crash-isolated pipeline where the AI is swappable, Python is contained, memory is portable and self-improving, and Blender is reusable by other MCP hosts. That's a <strong>platform</strong>, not a script — exactly the end goal in your notes.</div>
+
+<footer>
+  <p style="color:var(--muted);font-weight:600;margin-bottom:14px">Sources — grounding for the technical claims</p>
+  <div class="src">
+    <a href="https://github.com/ahujasid/blender-mcp">ahujasid/blender-mcp — reference architecture & addon.py</a>
+    <a href="https://github.com/ahujasid/blender-mcp/issues/207">blender-mcp #207 — arbitrary code execution risk</a>
+    <a href="https://github.com/dcc-mcp/dcc-mcp-blender">dcc-mcp-blender — embedded Streamable-HTTP MCP in Blender</a>
+    <a href="https://docs.blender.org/api/current/bpy.app.timers.html">Blender API — bpy.app.timers (main-thread bridge)</a>
+    <a href="https://docs.blender.org/api/current/bpy.ops.html">Blender API — bpy.ops (context & poll)</a>
+    <a href="https://docs.blender.org/manual/en/latest/advanced/command_line/render.html">Blender Manual — command-line rendering</a>
+    <a href="https://pypi.org/project/bpy/">bpy on PyPI — Blender as a Python module</a>
+    <a href="https://devtalk.blender.org/t/headless-rendering-no-longer-automatically-picking-up-gpus/12176">Blender devtalk — headless GPU device enabling</a>
+    <a href="https://modelcontextprotocol.io/specification/2025-03-26/basic/transports">MCP spec — transports (stdio / Streamable HTTP)</a>
+    <a href="https://github.com/modelcontextprotocol/typescript-sdk">MCP TypeScript SDK</a>
+    <a href="https://github.com/modelcontextprotocol/python-sdk">MCP Python SDK (FastMCP)</a>
+    <a href="https://ollama.com/blog/tool-support">Ollama — tool/function calling support</a>
+    <a href="https://insiderllm.com/guides/function-calling-local-llms/">Best local LLMs for function calling</a>
+    <a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview">Anthropic — tool use overview</a>
+    <a href="https://ai-sdk.dev/docs/foundations/providers-and-models">Vercel AI SDK — providers & models</a>
+    <a href="https://github.com/lancedb/lancedb">LanceDB — embedded vector DB</a>
+    <a href="https://www.npmjs.com/package/@lancedb/lancedb">@lancedb/lancedb — Node client</a>
+    <a href="https://github.com/Anush008/fastembed-js">fastembed-js — local embeddings in Node</a>
+    <a href="https://ollama.com/library/nomic-embed-text">nomic-embed-text — local embedding model</a>
+    <a href="https://qdrant.tech/documentation/search/hybrid-queries/">Qdrant — hybrid search (scale-up option)</a>
+  </div>
+  <p style="margin-top:22px;color:var(--dim);font-size:12px">AI 3D Generation Pipeline · Architecture Draft v0.2 · Beyin Digital · prepared for Mohamed Qurashi · 2026-07-09</p>
+</footer>
+
+</div>
+<script>
+mermaid.initialize({
+  startOnLoad:true,
+  theme:'base',
+  themeVariables:{
+    fontFamily:'ui-monospace, monospace', fontSize:'13px',
+    primaryColor:'#141033', primaryTextColor:'#e6edf3', primaryBorderColor:'#818cf8',
+    lineColor:'#5b6b84', textColor:'#cdd8e6',
+    clusterBkg:'#0b111c', clusterBorder:'#1e2a3d',
+    actorBkg:'#141033', actorBorder:'#818cf8', actorTextColor:'#e6edf3',
+    signalColor:'#93a1b5', signalTextColor:'#cdd8e6',
+    noteBkgColor:'#241023', noteTextColor:'#f6e6f0', noteBorderColor:'#f472b6',
+    sequenceNumberColor:'#0a0e16', activationBkgColor:'#22d3ee'
+  },
+  flowchart:{ curve:'basis', nodeSpacing:36, rankSpacing:48, padding:12 }
+});
+</script>
+</body>
+</html>
